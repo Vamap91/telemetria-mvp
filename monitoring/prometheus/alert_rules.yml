@@ -1,0 +1,259 @@
+# ==============================================
+# REGRAS DE ALERTA DO PROMETHEUS
+# Sistema de Telemetria Veicular - MVP CMT
+# ==============================================
+
+groups:
+  # Alertas de aplicação
+  - name: telemetria-app-alerts
+    rules:
+      - alert: HighErrorRate
+        expr: rate(telemetria_http_requests_total{status_code=~"5.."}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+          service: telemetria-backend
+        annotations:
+          summary: "Alta taxa de erro na API"
+          description: "Taxa de erro HTTP 5xx acima de 10% por mais de 2 minutos. Valor atual: {{ $value }}"
+
+      - alert: HighResponseTime
+        expr: histogram_quantile(0.95, rate(telemetria_http_request_duration_seconds_bucket[5m])) > 2
+        for: 3m
+        labels:
+          severity: warning
+          service: telemetria-backend
+        annotations:
+          summary: "Tempo de resposta alto"
+          description: "95º percentil do tempo de resposta acima de 2s por mais de 3 minutos. Valor atual: {{ $value }}s"
+
+      - alert: ProcessingQueueBacklog
+        expr: telemetria_queue_size{queue_name="telemetria.raw_data"} > 1000
+        for: 5m
+        labels:
+          severity: warning
+          service: telemetria-worker
+        annotations:
+          summary: "Fila de processamento com backlog"
+          description: "Fila de dados brutos com mais de 1000 mensagens por mais de 5 minutos. Valor atual: {{ $value }}"
+
+      - alert: TripProcessingFailure
+        expr: rate(telemetria_trips_processed_total{status="failed"}[10m]) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          service: telemetria-worker
+        annotations:
+          summary: "Alta taxa de falha no processamento de viagens"
+          description: "Taxa de falha no processamento de viagens acima de 5% por mais de 5 minutos"
+
+      - alert: NoActiveUsers
+        expr: telemetria_active_users_total == 0
+        for: 30m
+        labels:
+          severity: warning
+          service: telemetria-backend
+        annotations:
+          summary: "Nenhum usuário ativo"
+          description: "Nenhum usuário ativo detectado por mais de 30 minutos"
+
+  # Alertas de infraestrutura
+  - name: infrastructure-alerts
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Serviço indisponível"
+          description: "O serviço {{ $labels.job }} está indisponível por mais de 1 minuto"
+
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alto uso de CPU"
+          description: "Uso de CPU acima de 80% por mais de 5 minutos na instância {{ $labels.instance }}"
+
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alto uso de memória"
+          description: "Uso de memória acima de 85% por mais de 5 minutos na instância {{ $labels.instance }}"
+
+      - alert: DiskSpaceLow
+        expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Espaço em disco baixo"
+          description: "Espaço em disco acima de 90% na instância {{ $labels.instance }}, filesystem {{ $labels.mountpoint }}"
+
+  # Alertas de banco de dados
+  - name: database-alerts
+    rules:
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL indisponível"
+          description: "PostgreSQL está indisponível por mais de 1 minuto"
+
+      - alert: PostgreSQLTooManyConnections
+        expr: pg_stat_database_numbackends / pg_settings_max_connections * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "Muitas conexões PostgreSQL"
+          description: "PostgreSQL com mais de 80% das conexões utilizadas por mais de 5 minutos"
+
+      - alert: PostgreSQLSlowQueries
+        expr: rate(pg_stat_database_tup_returned[5m]) / rate(pg_stat_database_tup_fetched[5m]) < 0.1
+        for: 10m
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "Queries lentas no PostgreSQL"
+          description: "Taxa de eficiência de queries baixa no PostgreSQL"
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: redis
+        annotations:
+          summary: "Redis indisponível"
+          description: "Redis está indisponível por mais de 1 minuto"
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: "Alto uso de memória Redis"
+          description: "Redis usando mais de 90% da memória disponível por mais de 5 minutos"
+
+  # Alertas de RabbitMQ
+  - name: rabbitmq-alerts
+    rules:
+      - alert: RabbitMQDown
+        expr: rabbitmq_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: rabbitmq
+        annotations:
+          summary: "RabbitMQ indisponível"
+          description: "RabbitMQ está indisponível por mais de 1 minuto"
+
+      - alert: RabbitMQQueueBacklog
+        expr: rabbitmq_queue_messages > 10000
+        for: 10m
+        labels:
+          severity: warning
+          service: rabbitmq
+        annotations:
+          summary: "Fila RabbitMQ com backlog"
+          description: "Fila {{ $labels.queue }} com mais de 10000 mensagens por mais de 10 minutos"
+
+      - alert: RabbitMQHighMemoryUsage
+        expr: rabbitmq_node_mem_used / rabbitmq_node_mem_limit * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: rabbitmq
+        annotations:
+          summary: "Alto uso de memória RabbitMQ"
+          description: "RabbitMQ usando mais de 80% da memória disponível por mais de 5 minutos"
+
+      - alert: RabbitMQNoConsumers
+        expr: rabbitmq_queue_consumers == 0 and rabbitmq_queue_messages > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: rabbitmq
+        annotations:
+          summary: "Fila sem consumidores"
+          description: "Fila {{ $labels.queue }} tem mensagens mas nenhum consumidor por mais de 5 minutos"
+
+  # Alertas de segurança e LGPD
+  - name: security-alerts
+    rules:
+      - alert: HighFailedAuthAttempts
+        expr: rate(telemetria_http_requests_total{route="/v1/auth/login",status_code="401"}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+          service: telemetria-backend
+        annotations:
+          summary: "Muitas tentativas de login falharam"
+          description: "Taxa de tentativas de login falhadas acima de 10% por mais de 2 minutos"
+
+      - alert: UnusualDataExportActivity
+        expr: rate(telemetria_lgpd_operations_total{operation_type="data_export"}[1h]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: telemetria-backend
+        annotations:
+          summary: "Atividade incomum de exportação de dados"
+          description: "Mais de 10 exportações de dados por hora detectadas"
+
+      - alert: MassDataDeletion
+        expr: rate(telemetria_lgpd_operations_total{operation_type="data_deletion"}[1h]) > 5
+        for: 1m
+        labels:
+          severity: critical
+          service: telemetria-backend
+        annotations:
+          summary: "Deleção em massa de dados detectada"
+          description: "Mais de 5 deleções de dados por hora detectadas - possível incidente de segurança"
+
+  # Alertas de negócio
+  - name: business-alerts
+    rules:
+      - alert: LowTripDetectionRate
+        expr: rate(telemetria_trips_processed_total{status="completed"}[1h]) < 1
+        for: 30m
+        labels:
+          severity: warning
+          service: telemetria-backend
+        annotations:
+          summary: "Taxa baixa de detecção de viagens"
+          description: "Menos de 1 viagem processada por hora nas últimas 30 minutos"
+
+      - alert: HighEventDetectionRate
+        expr: rate(telemetria_events_detected_total[1h]) / rate(telemetria_trips_processed_total{status="completed"}[1h]) > 10
+        for: 15m
+        labels:
+          severity: warning
+          service: telemetria-worker
+        annotations:
+          summary: "Taxa alta de eventos detectados"
+          description: "Mais de 10 eventos por viagem detectados - possível problema nos algoritmos"
+
+      - alert: AverageScoreTooLow
+        expr: avg(telemetria_user_score) < 50
+        for: 1h
+        labels:
+          severity: warning
+          service: telemetria-backend
+        annotations:
+          summary: "Score médio muito baixo"
+          description: "Score médio dos usuários abaixo de 50 por mais de 1 hora"
