@@ -1,0 +1,65 @@
+# ==============================================
+# DOCKERFILE PARA DESENVOLVIMENTO - BACKEND
+# ==============================================
+
+FROM node:18-alpine
+
+# Metadados
+LABEL maintainer="Equipe Telemetria <dev@telemetria.com>"
+LABEL description="Backend API - Telemetria Veicular MVP"
+LABEL version="1.0.0"
+
+# Instalar dependências do sistema
+RUN apk add --no-cache \
+    git \
+    curl \
+    bash \
+    tzdata \
+    && rm -rf /var/cache/apk/*
+
+# Configurar timezone
+ENV TZ=America/Sao_Paulo
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# Criar usuário não-root
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
+# Definir diretório de trabalho
+WORKDIR /app
+
+# Copiar arquivos de dependências
+COPY package*.json ./
+COPY tsconfig.json ./
+
+# Instalar dependências
+RUN npm ci --only=development && \
+    npm cache clean --force
+
+# Instalar nodemon globalmente para desenvolvimento
+RUN npm install -g nodemon ts-node
+
+# Copiar código fonte
+COPY . .
+
+# Gerar cliente Prisma
+RUN npx prisma generate
+
+# Criar diretórios necessários
+RUN mkdir -p logs dist
+
+# Alterar proprietário dos arquivos
+RUN chown -R nodejs:nodejs /app
+
+# Mudar para usuário não-root
+USER nodejs
+
+# Expor porta
+EXPOSE 3000 9229
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:3000/health || exit 1
+
+# Comando padrão
+CMD ["npm", "run", "dev"]
