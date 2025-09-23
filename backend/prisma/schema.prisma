@@ -1,0 +1,209 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==============================================
+// USUÁRIOS (PSEUDONIMIZADOS PARA LGPD)
+// ==============================================
+
+model User {
+  userId    String   @id @default(uuid()) @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relacionamentos
+  trips  Trip[]
+  scores Score[]
+
+  @@map("users")
+}
+
+// ==============================================
+// VIAGENS
+// ==============================================
+
+enum TripStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@map("trip_status")
+}
+
+model Trip {
+  tripId         String    @id @default(uuid()) @map("trip_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  startTs        DateTime  @map("start_ts") @db.Timestamptz(6)
+  endTs          DateTime? @map("end_ts") @db.Timestamptz(6)
+  distanceKm     Decimal?  @map("distance_km") @db.Decimal(10, 2)
+  durationMinutes Int?     @map("duration_minutes")
+  startLat       Decimal?  @map("start_lat") @db.Decimal(10, 7)
+  startLon       Decimal?  @map("start_lon") @db.Decimal(11, 7)
+  endLat         Decimal?  @map("end_lat") @db.Decimal(10, 7)
+  endLon         Decimal?  @map("end_lon") @db.Decimal(11, 7)
+  startAddress   String?   @map("start_address") @db.Text
+  endAddress     String?   @map("end_address") @db.Text
+  status         TripStatus @default(PROCESSING)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relacionamentos
+  user           User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  events         Event[]
+  score          Score?
+  telemetryRaw   TelemetryRaw[]
+
+  @@index([userId])
+  @@index([startTs])
+  @@index([status])
+  @@map("trips")
+}
+
+// ==============================================
+// EVENTOS DE DIREÇÃO
+// ==============================================
+
+enum EventType {
+  HARSH_BRAKING
+  HARSH_ACCELERATION
+  SHARP_TURN
+  SPEEDING
+  PHONE_DISTRACTION
+
+  @@map("event_type")
+}
+
+model Event {
+  eventId   String    @id @default(uuid()) @map("event_id") @db.Uuid
+  tripId    String    @map("trip_id") @db.Uuid
+  eventType EventType @map("event_type")
+  ts        DateTime  @db.Timestamptz(6)
+  lat       Decimal?  @db.Decimal(10, 7)
+  lon       Decimal?  @db.Decimal(11, 7)
+  magnitude Decimal?  @db.Decimal(8, 4)
+  metadata  Json?     @db.JsonB
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relacionamentos
+  trip Trip @relation(fields: [tripId], references: [tripId], onDelete: Cascade)
+
+  @@index([tripId])
+  @@index([eventType, ts])
+  @@map("events")
+}
+
+// ==============================================
+// SCORES POR VIAGEM
+// ==============================================
+
+model Score {
+  scoreId        String   @id @default(uuid()) @map("score_id") @db.Uuid
+  tripId         String   @unique @map("trip_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  scoreValue     Int      @map("score_value")
+  scoreBreakdown Json     @map("score_breakdown") @db.JsonB
+  calculatedAt   DateTime @default(now()) @map("calculated_at") @db.Timestamptz(6)
+
+  // Relacionamentos
+  trip Trip @relation(fields: [tripId], references: [tripId], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([calculatedAt])
+  @@map("scores")
+}
+
+// ==============================================
+// DADOS BRUTOS DE TELEMETRIA (OPCIONAL)
+// ==============================================
+
+model TelemetryRaw {
+  rawId      String   @id @default(uuid()) @map("raw_id") @db.Uuid
+  tripId     String   @map("trip_id") @db.Uuid
+  dataPoints Json     @map("data_points") @db.JsonB
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  // Relacionamentos
+  trip Trip @relation(fields: [tripId], references: [tripId], onDelete: Cascade)
+
+  @@index([tripId])
+  @@index([receivedAt])
+  @@map("telemetry_raw")
+}
+
+// ==============================================
+// AUDITORIA PARA LGPD
+// ==============================================
+
+enum AuditAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  EXPORT
+  ANONYMIZE
+
+  @@map("audit_action")
+}
+
+model AuditLog {
+  auditId     String      @id @default(uuid()) @map("audit_id") @db.Uuid
+  userId      String?     @map("user_id") @db.Uuid
+  action      AuditAction
+  tableName   String      @map("table_name")
+  recordId    String?     @map("record_id") @db.Uuid
+  oldValues   Json?       @map("old_values") @db.JsonB
+  newValues   Json?       @map("new_values") @db.JsonB
+  ipAddress   String?     @map("ip_address")
+  userAgent   String?     @map("user_agent")
+  executedAt  DateTime    @default(now()) @map("executed_at") @db.Timestamptz(6)
+
+  @@index([userId])
+  @@index([action])
+  @@index([executedAt])
+  @@map("audit_log")
+}
+
+// ==============================================
+// CONSENTIMENTO LGPD
+// ==============================================
+
+model Consent {
+  consentId     String   @id @default(uuid()) @map("consent_id") @db.Uuid
+  userId        String   @unique @map("user_id") @db.Uuid
+  dataProcessing Boolean @default(false) @map("data_processing")
+  locationTracking Boolean @default(false) @map("location_tracking")
+  analytics     Boolean  @default(false)
+  marketing     Boolean  @default(false)
+  consentDate   DateTime @default(now()) @map("consent_date") @db.Timestamptz(6)
+  withdrawnAt   DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  ipAddress     String?  @map("ip_address")
+  userAgent     String?  @map("user_agent")
+
+  @@index([userId])
+  @@index([consentDate])
+  @@map("consent")
+}
+
+// ==============================================
+// CONFIGURAÇÕES DO SISTEMA
+// ==============================================
+
+model SystemConfig {
+  configId    String   @id @default(uuid()) @map("config_id") @db.Uuid
+  key         String   @unique
+  value       Json     @db.JsonB
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("system_config")
+}
